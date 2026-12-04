@@ -148,6 +148,30 @@ public sealed class WaterSettings
     public double Modifier { get; set; } = 1.0;
 }
 
+// Shared by the 2D shoreline, the Face plane and the Globe sphere.
+public sealed record WaterSurface(double RadiusMeters, double ElevationMeters, double HeightmapLevel)
+{
+    public static WaterSurface? FromPlanet(Planet planet)
+    {
+        if (planet.GeneratorDefinition?.HillParams is not { } hills)
+            return null;
+
+        double radius = planet.RadiusMeters;
+        double minimum = radius * (1.0 + hills.Min);
+        double range = radius * (hills.Max - hills.Min);
+        double modifier = planet.Water.Modifier;
+        double seaRadius = minimum * modifier;
+        if (!(radius > 0 && minimum > 0 && range >= 0 && seaRadius > 0)
+            || !double.IsFinite(seaRadius) || !double.IsFinite(range))
+            return null;
+
+        // A strict height < level comparison keeps terrain exactly at sea level dry.
+        double level = range == 0 ? (modifier > 1 ? 2 : 0)
+                                  : minimum * (modifier - 1.0) / range;
+        return new WaterSurface(seaRadius, seaRadius - radius, level);
+    }
+}
+
 public sealed class Planet
 {
     public string SourceDirectory { get; init; } = string.Empty;

@@ -266,6 +266,9 @@ public partial class MainWindow : Window
 
     private void ClearPlanetSelection()
     {
+        WaterLevelMenu.IsEnabled = WaterOverlay.IsEnabled = false;
+        GlViewport.SetHeightMap(null);
+        UpdateMaterialDisplay();
         _updatingPlanetSelector = true;
 
         try
@@ -520,6 +523,10 @@ public partial class MainWindow : Window
     private void Overlay_Click(object? sender, RoutedEventArgs e)
     {
         var overlays = _editorState.Overlays;
+        overlays.Water = WaterOverlay.IsChecked == true;
+        overlays.Contours = ContourOverlay.IsChecked == true;
+        overlays.Grid = GridOverlay.IsChecked == true;
+        overlays.Wireframe = WireframeOverlay.IsChecked == true;
         overlays.Heightmap = HeightOverlay.IsChecked == true;
         overlays.Materials = MaterialsOverlay.IsChecked == true &&
             MaterialsOverlayMode.SelectedItem is ComboBoxItem { Tag: MaterialView materials }
@@ -535,10 +542,13 @@ public partial class MainWindow : Window
 
     private void UpdateMaterialDisplay()
     {
+        var surface = _planet == null ? null : WaterSurface.FromPlanet(_planet);
+        WaterOverlay.IsEnabled = surface != null;
+        WaterLevelMenu.IsEnabled = surface != null;
         var plan = _editorState.Overlays.Resolve(_editorState.Workspace, _editorState.Dimension,
             _editorState.EditMode, _editorState.EditChannel);
         var map = _editorState.Session?.GetAsset(_selectedFace, MapKind.Material).MaterialMap;
-        GlViewport.SetOverlays(plan, map, _planet?.GeneratorDefinition?.OreMapValues);
+        GlViewport.SetOverlays(plan with { Surface = surface }, _selectedFace, map, _planet?.GeneratorDefinition?.OreMapValues);
     }
 
     private void UpdateToolbarSelection()
@@ -609,6 +619,55 @@ public partial class MainWindow : Window
 
         MapWorkspace.Focus(
             NavigationMethod.Pointer);
+    }
+
+    private async void WaterLevel_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_planet is not { } planet)
+            return;
+
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var input = new TextBox { Text = planet.Water.Modifier.ToString("G", culture) };
+        var apply = new Button { Content = "Apply", IsDefault = true };
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var dialog = new Window
+        {
+            Title = $"Water Level — {planet.DataSubtypeId}",
+            Width = 350, SizeToContent = SizeToContent.Height, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(16), Spacing = 8,
+                Children =
+                {
+                    new TextBlock { Text = "WaterMod radius multiplier (/wradius)" }, input,
+                    new StackPanel
+                    {
+                        Orientation = Avalonia.Layout.Orientation.Horizontal,
+                        Spacing = 8, Children = { apply, cancel }
+                    }
+                }
+            }
+        };
+        bool TryRead(out double value)
+        {
+            var style = System.Globalization.NumberStyles.Float;
+            return (double.TryParse(input.Text, style, culture, out value)
+                 || double.TryParse(input.Text, style, System.Globalization.CultureInfo.CurrentCulture, out value))
+                && value > 0 && double.IsFinite(value) && double.IsFinite(planet.RadiusMeters * value);
+        }
+        input.TextChanged += (_, _) => apply.IsEnabled = TryRead(out _);
+        apply.Click += (_, _) =>
+        {
+            if (TryRead(out double value))
+                dialog.Close(value);
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        if (await dialog.ShowDialog<double?>(this) is double modifier)
+        {
+            planet.Water.Modifier = modifier;
+            UpdateMaterialDisplay();
+        }
     }
 
     private void RawChannelIntensity_Click(
@@ -709,7 +768,7 @@ public partial class MainWindow : Window
             "Application");
 
         lines.Add(
-            "  Version: V0.2.11");
+            "  Version: V0.2.12");
 
         lines.Add(
             "  Runtime: " +
@@ -1020,25 +1079,25 @@ public partial class MainWindow : Window
         if (_navigationKeys.Contains(
             Key.W))
         {
-            targetPanY += 1.0;
+            targetPanY -= 1.0;
         }
 
         if (_navigationKeys.Contains(
             Key.S))
         {
-            targetPanY -= 1.0;
+            targetPanY += 1.0;
         }
 
         if (_navigationKeys.Contains(
             Key.A))
         {
-            targetPanX -= 1.0;
+            targetPanX += 1.0;
         }
 
         if (_navigationKeys.Contains(
             Key.D))
         {
-            targetPanX += 1.0;
+            targetPanX -= 1.0;
         }
 
         if (_navigationKeys.Contains(
@@ -1444,7 +1503,7 @@ public partial class MainWindow : Window
             {
                 Text =
                     "Space Engineers Planet Studio\n\n" +
-                    "V0.2.8 — Diagnostics Implementation\n\n" +
+                    "V0.2.12 — Overlay Implementation\n\n" +
                     "Funky Little Planet Thing - TheOnlyAce 01/09/26 ",
                 Margin =
                     new Avalonia.Thickness(24),

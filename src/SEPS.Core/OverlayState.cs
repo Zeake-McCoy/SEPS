@@ -49,6 +49,8 @@ public sealed record OverlayPlan(bool ElevateGeometry, bool Heightmap,
     MaterialView Materials, EnvironmentView Environment, ResourceView Resources,
     WaterView Water, bool Contours, bool Grid, bool Wireframe, bool Grayscale, RawChannels EditLayer = RawChannels.None)
 {
+    public WaterSurface? Surface { get; init; }
+
     public RawChannels Channels =>
         ((Materials == MaterialView.Raw ? RawChannels.Materials : RawChannels.None) |
         (Environment == EnvironmentView.Raw ? RawChannels.Environment : RawChannels.None) |

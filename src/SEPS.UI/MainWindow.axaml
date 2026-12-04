@@ -37,6 +37,7 @@
         <MenuItem Header="Reset / Fit View"
                   Click="ResetView_Click"/>
         <Separator/>
+        <MenuItem x:Name="WaterLevelMenu" Header="Water Level…" IsEnabled="False" Click="WaterLevel_Click"/>
         <MenuItem Header="Raw Channel Intensity"
                 ToggleType="CheckBox"
                 IsChecked="False"
@@ -176,10 +177,10 @@
               <ComboBoxItem Content="Resources (physical)" Tag="{x:Static core:ResourceView.Physical}" IsEnabled="False"/>
             </ComboBox>
           </Grid>
-          <CheckBox Content="Water" IsEnabled="False"/>
-          <CheckBox Content="Topographic Lines" IsEnabled="False"/>
-          <CheckBox Content="Geographic Grid" IsEnabled="False"/>
-          <CheckBox Content="Wireframe" IsEnabled="False"/>
+          <CheckBox x:Name="WaterOverlay" Content="Water" Click="Overlay_Click" IsEnabled="False"/>
+          <CheckBox x:Name="ContourOverlay" Content="Topographic Lines" Click="Overlay_Click"/>
+          <CheckBox x:Name="GridOverlay" Content="Geographic Grid" Click="Overlay_Click"/>
+          <CheckBox x:Name="WireframeOverlay" Content="Wireframe" Click="Overlay_Click"/>
           <Separator Margin="0,8"/>
           <TextBlock Text="Planet"
              FontSize="16"

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Xml.Linq;
 using SEPS.Core;
 
 namespace SEPS.IO;
@@ -61,6 +63,12 @@ public static class PlanetFolderLoader
                             StringComparison.OrdinalIgnoreCase));
         }
 
+        // The published WavebreakerV2 mod stores its live server level separately.
+        // An explicit matching WaterConfig entry takes precedence over this preview preset.
+        if (planet.DataSubtypeId.Equals("WavebreakerV2", StringComparison.OrdinalIgnoreCase))
+            planet.Water.Modifier = 1.02597;
+
+        LoadWaterSettings(directoryInfo, planet);
         return planet;
     }
 
@@ -108,6 +116,41 @@ public static class PlanetFolderLoader
                 p => p.SourceDirectory,
                 StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    private static void LoadWaterSettings(DirectoryInfo directory, Planet planet)
+    {
+        // Standard layout is Data/PlanetDataFiles/<subtype>, alongside Data/WaterConfig.xml.
+        var data = directory.Parent?.Parent;
+        if (data == null || !data.Name.Equals("Data", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        string path = Path.Combine(data.FullName, "WaterConfig.xml");
+        if (!File.Exists(path))
+            return;
+
+        try
+        {
+            var entries = XDocument.Load(path).Root?.Element("PlanetConfigs")?.Elements("PlanetConfig");
+            var settings = entries?.FirstOrDefault(entry => string.Equals(
+                (string?)entry.Attribute("SubtypeId"), planet.DataSubtypeId,
+                StringComparison.OrdinalIgnoreCase))?.Element("WaterSettings");
+            if (settings == null)
+                return;
+
+            string? text = settings.Element("Radius")?.Value;
+            decimal modifier = 1m;
+            if (text != null && (!decimal.TryParse(text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out modifier) || modifier <= 0))
+                return;
+
+            planet.Water.Modifier = (double)modifier;
+            planet.Water.Enabled = true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Could not load {path}: {ex.Message}");
+        }
     }
 
     /// <summary>

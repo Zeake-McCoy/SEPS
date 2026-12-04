@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.OpenGL;
 using Avalonia.OpenGL.Controls;
 using SEPS.Core;
@@ -22,6 +23,7 @@ public sealed class SEPSOpenGlViewport
     private MaterialMap? _material;
     private IReadOnlySet<byte>? _oreValues;
     private bool _uploadMaterial;
+    private CubeFace _face;
     private OverlayPlan _plan = new OverlayState().Resolve(WorkspaceKind.Face, ViewDimension.TwoD);
 
     public MapViewportState ViewportState =>
@@ -58,9 +60,10 @@ public sealed class SEPSOpenGlViewport
     }
 
     
-    public void SetOverlays(OverlayPlan plan, MaterialMap? map, IReadOnlySet<byte>? oreValues)
+    public void SetOverlays(OverlayPlan plan, CubeFace face, MaterialMap? map, IReadOnlySet<byte>? oreValues)
     {
         _plan = plan;
+        _face = face;
         if (!ReferenceEquals(_material, map) || !ReferenceEquals(_oreValues, oreValues))
         {
             _oreValues = oreValues;
@@ -138,13 +141,11 @@ public sealed class SEPSOpenGlViewport
             _uploadMaterial = false;
         }
 
+        // OpenGL uses framebuffer pixels, while Bounds uses device-independent units.
+        var scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
         _renderer.Render(
-            Math.Max(
-                1,
-                (int)Bounds.Width),
-            Math.Max(
-                1,
-                (int)Bounds.Height),
+            Math.Max(1, (int)Math.Round(Bounds.Width * scaling)),
+            Math.Max(1, (int)Math.Round(Bounds.Height * scaling)),
             _viewportState.Zoom,
             _viewportState.PanX,
             _viewportState.PanY,
@@ -152,7 +153,9 @@ public sealed class SEPSOpenGlViewport
             _plan.Heightmap,
             _material == null ? RawChannels.None : _plan.Channels,
             _plan.Grayscale,
-            _material == null ? RawChannels.None : _plan.EditLayer);
+            _material == null ? RawChannels.None : _plan.EditLayer,
+            _plan.Contours, _plan.Grid, _plan.Wireframe, _face, _material != null,
+            _plan.Water == WaterView.UnderwaterMask ? _plan.Surface?.HeightmapLevel : null);
 
         RequestNextFrameRendering();
     }

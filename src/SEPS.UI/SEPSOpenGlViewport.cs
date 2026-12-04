@@ -19,11 +19,10 @@ public sealed class SEPSOpenGlViewport
     private HeightMap? _pendingHeightMap;
     private bool _hasPendingHeightMapUpdate;
 
-    private byte[]? _pendingMaterialPixels;
-    private int _pendingMaterialWidth;
-    private int _pendingMaterialHeight;
-    private bool _pendingMaterialDisplay;
-    private bool _hasPendingMaterialUpdate;
+    private MaterialMap? _material;
+    private IReadOnlySet<byte>? _oreValues;
+    private bool _uploadMaterial;
+    private OverlayPlan _plan = new OverlayState().Resolve(WorkspaceKind.Face, ViewDimension.TwoD);
 
     public MapViewportState ViewportState =>
         _viewportState;
@@ -59,39 +58,17 @@ public sealed class SEPSOpenGlViewport
     }
 
     
-    public void SetMaterialChannel(
-    MaterialMap? materialMap,
-    MaterialChannel channel,
-    bool enabled,
-    bool rawIntensity = false)
+    public void SetOverlays(OverlayPlan plan, MaterialMap? map, IReadOnlySet<byte>? oreValues)
     {
-        if (enabled && materialMap != null)
+        _plan = plan;
+        if (!ReferenceEquals(_material, map) || !ReferenceEquals(_oreValues, oreValues))
         {
-            _pendingMaterialPixels =
-                materialMap.ExtractChannel(channel, rawIntensity);
-
-            _pendingMaterialWidth =
-                materialMap.Width;
-
-            _pendingMaterialHeight =
-                materialMap.Height;
-
-            _pendingMaterialDisplay = true;
+            _oreValues = oreValues;
+            _material = map;
+            _uploadMaterial = map != null;
         }
-        else
-        {
-            _pendingMaterialPixels = null;
-            _pendingMaterialWidth = 0;
-            _pendingMaterialHeight = 0;
-            _pendingMaterialDisplay = false;
-        }
-
-        _hasPendingMaterialUpdate = true;
-
-        if (_initialized)
-            RequestNextFrameRendering();
+        RequestViewportRedraw();
     }
-
 
     public void RequestViewportRedraw()
     {
@@ -154,26 +131,11 @@ public sealed class SEPSOpenGlViewport
             }
         }
 
-        if (_hasPendingMaterialUpdate)
+        if (_uploadMaterial && _material != null)
         {
-            var pixels = _pendingMaterialPixels;
-            var width = _pendingMaterialWidth;
-            var height = _pendingMaterialHeight;
-            var showMaterial = _pendingMaterialDisplay;
-
-            _hasPendingMaterialUpdate = false;
-            _pendingMaterialPixels = null;
-
-            if (pixels != null)
-            {
-                _renderer.SetMaterialChannelImage(
-                    width,
-                    height,
-                    pixels);
-            }
-
-            _renderer.SetMaterialDisplay(
-                showMaterial);
+            _renderer.SetMaterialChannelImage(_material.Width, _material.Height,
+                _material.CreateOverlayTexture(_oreValues));
+            _uploadMaterial = false;
         }
 
         _renderer.Render(
@@ -186,7 +148,11 @@ public sealed class SEPSOpenGlViewport
             _viewportState.Zoom,
             _viewportState.PanX,
             _viewportState.PanY,
-            _viewportState.Yaw);
+            _viewportState.Yaw,
+            _plan.Heightmap,
+            _material == null ? RawChannels.None : _plan.Channels,
+            _plan.Grayscale,
+            _material == null ? RawChannels.None : _plan.EditLayer);
 
         RequestNextFrameRendering();
     }
@@ -199,11 +165,7 @@ public sealed class SEPSOpenGlViewport
         _pendingHeightMap = null;
         _hasPendingHeightMapUpdate = false;
 
-        _pendingMaterialPixels = null;
-        _pendingMaterialWidth = 0;
-        _pendingMaterialHeight = 0;
-        _pendingMaterialDisplay = false;
-        _hasPendingMaterialUpdate = false;
+        _uploadMaterial = _material != null;
 
         _renderer.Dispose();
     }

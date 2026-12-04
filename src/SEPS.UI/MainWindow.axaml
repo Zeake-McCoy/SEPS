@@ -31,6 +31,9 @@
         <MenuItem Header="Globe Workspace"
                   IsEnabled="False"/>
         <Separator/>
+        <MenuItem Header="2D View" ToggleType="Radio" IsChecked="True" IsEnabled="False"/>
+        <MenuItem Header="3D View" IsEnabled="False"/>
+        <Separator/>
         <MenuItem Header="Reset / Fit View"
                   Click="ResetView_Click"/>
         <Separator/>
@@ -81,14 +84,14 @@
                 Tag="Bottom" 
                 Click="Face_Click"/>
         <Separator Margin="8,0"/>
-        <TextBlock Text="Mode:" VerticalAlignment="Center" Margin="4,0"/>
+        <TextBlock Text="Edit:" VerticalAlignment="Center" Margin="4,0"/>
         <Button x:Name="TerrainModeButton"
                 Content="Terrain"
                 Click="TerrainMode_Click"/>
         <Button x:Name="MaterialsModeButton"
                 Content="Materials"
                 Click="MaterialsMode_Click"/>
-        <TextBlock Text="Channels:" VerticalAlignment="Center" Margin="8,0,0,0"/>
+        <TextBlock Text="Edit channel:" VerticalAlignment="Center" Margin="8,0,0,0"/>
         <Button x:Name="MaterialsChannelButton"
                 Content="Materials"
                 Tag="Red"
@@ -141,53 +144,79 @@
     </Border>
 
     <Border DockPanel.Dock="Right" Width="250" Background="#202020" Padding="12">
-      <StackPanel Spacing="10">
-        <TextBlock Text="Layers" FontSize="20" FontWeight="Bold"/>
-        <CheckBox Content="Terrain" IsChecked="True"/>
-        <CheckBox Content="Materials" IsChecked="True"/>
-        <CheckBox Content="Resources" IsChecked="True"/>
-        <CheckBox Content="Environment" IsChecked="True"/>
-        <CheckBox Content="Water" IsChecked="True"/>
-        <CheckBox Content="Topographic Lines"/>
-        <CheckBox Content="Geographic Grid"/>
-        <CheckBox Content="Wireframe"/>
-        <Separator Margin="0,8"/>
-        <TextBlock Text="Planet"
-           FontSize="16"
-           FontWeight="Bold"
-           Margin="0,0,0,8"/>
-        <ComboBox x:Name="PlanetSelector"
-                  SelectionChanged="PlanetSelector_SelectionChanged"
-                  HorizontalAlignment="Stretch"
-                  Margin="0,0,0,6">
-          <ComboBox.ItemTemplate>
-            <DataTemplate x:DataType="core:Planet">
-              <TextBlock Text="{Binding Name}"/>
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
-        <TextBlock Text="SubtypeId"
-                  FontWeight="SemiBold"/>
-        <TextBlock x:Name="PlanetSubtypeText"
-                  Margin="0,0,0,6"/>
-        <TextBlock Text="Generator Definition"
-                  FontWeight="SemiBold"/>
-        <TextBlock x:Name="GeneratorDefinitionText"
-                  Margin="0,0,0,10"/>
-        <Separator Margin="0,0,0,10"/>
-        <TextBlock x:Name="FaceInfoText"
-           Text="Face: Front"
-           Margin="0,0,0,4"/>
-        <TextBlock
-            Text="Viewport"
-            FontWeight="SemiBold"
-            Margin="0,4,0,0"/>
-        <TextBlock
-            x:Name="ViewportInfoText"
-            Text="Zoom: 1.00×"
-            Margin="0,0,0,4"/>
-        <TextBlock Text="Water: static overlay (MVP)"/>
-      </StackPanel>
+      <ScrollViewer>
+        <StackPanel Spacing="10">
+          <TextBlock Text="Overlays" FontSize="20" FontWeight="Bold"/>
+          <CheckBox x:Name="HeightOverlay" Content="Heightmap" IsChecked="True" Click="Overlay_Click"/>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+            <CheckBox x:Name="MaterialsOverlay" Click="Overlay_Click"
+                      AutomationProperties.Name="Show materials overlay"/>
+            <ComboBox Grid.Column="1" x:Name="MaterialsOverlayMode" SelectedIndex="0"
+                      HorizontalAlignment="Stretch" AutomationProperties.Name="Materials overlay mode">
+              <ComboBoxItem Content="Materials (raw)" Tag="{x:Static core:MaterialView.Raw}"/>
+              <ComboBoxItem Content="Materials (basic)" Tag="{x:Static core:MaterialView.Basic}" IsEnabled="False"/>
+              <ComboBoxItem Content="Materials (rendered)" Tag="{x:Static core:MaterialView.Rendered}" IsEnabled="False"/>
+            </ComboBox>
+          </Grid>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+            <CheckBox x:Name="EnvironmentOverlay" Click="Overlay_Click"
+                      AutomationProperties.Name="Show environment overlay"/>
+            <ComboBox Grid.Column="1" x:Name="EnvironmentOverlayMode" SelectedIndex="0"
+                      HorizontalAlignment="Stretch" AutomationProperties.Name="Environment overlay mode">
+              <ComboBoxItem Content="Environment (raw)" Tag="{x:Static core:EnvironmentView.Raw}"/>
+              <ComboBoxItem Content="Environment (rendered)" Tag="{x:Static core:EnvironmentView.Rendered}" IsEnabled="False"/>
+            </ComboBox>
+          </Grid>
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+            <CheckBox x:Name="ResourcesOverlay" Click="Overlay_Click"
+                      AutomationProperties.Name="Show resources overlay"/>
+            <ComboBox Grid.Column="1" x:Name="ResourcesOverlayMode" SelectedIndex="0"
+                      HorizontalAlignment="Stretch" AutomationProperties.Name="Resources overlay mode">
+              <ComboBoxItem Content="Resources (raw)" Tag="{x:Static core:ResourceView.Raw}"/>
+              <ComboBoxItem Content="Resources (physical)" Tag="{x:Static core:ResourceView.Physical}" IsEnabled="False"/>
+            </ComboBox>
+          </Grid>
+          <CheckBox Content="Water" IsEnabled="False"/>
+          <CheckBox Content="Topographic Lines" IsEnabled="False"/>
+          <CheckBox Content="Geographic Grid" IsEnabled="False"/>
+          <CheckBox Content="Wireframe" IsEnabled="False"/>
+          <Separator Margin="0,8"/>
+          <TextBlock Text="Planet"
+             FontSize="16"
+             FontWeight="Bold"
+             Margin="0,0,0,8"/>
+          <ComboBox x:Name="PlanetSelector"
+                    SelectionChanged="PlanetSelector_SelectionChanged"
+                    HorizontalAlignment="Stretch"
+                    Margin="0,0,0,6">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="core:Planet">
+                <TextBlock Text="{Binding Name}"/>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <TextBlock Text="SubtypeId"
+                    FontWeight="SemiBold"/>
+          <TextBlock x:Name="PlanetSubtypeText"
+                    Margin="0,0,0,6"/>
+          <TextBlock Text="Generator Definition"
+                    FontWeight="SemiBold"/>
+          <TextBlock x:Name="GeneratorDefinitionText"
+                    Margin="0,0,0,10"/>
+          <Separator Margin="0,0,0,10"/>
+          <TextBlock x:Name="FaceInfoText"
+             Text="Face: Front"
+             Margin="0,0,0,4"/>
+          <TextBlock
+              Text="Viewport"
+              FontWeight="SemiBold"
+              Margin="0,4,0,0"/>
+          <TextBlock
+              x:Name="ViewportInfoText"
+              Text="Zoom: 1.00×"
+              Margin="0,0,0,4"/>
+        </StackPanel>
+      </ScrollViewer>
     </Border>
     <Grid RowDefinitions="*,Auto">
       <Border x:Name="MapWorkspace"

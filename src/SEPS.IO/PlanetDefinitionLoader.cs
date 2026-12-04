@@ -157,6 +157,13 @@ public static class PlanetDefinitionLoader
             };
         }
 
+        var oreValues = new HashSet<byte>();
+        foreach (var ore in element.Element("OreMappings")?.Elements("Ore") ?? [])
+        {
+            if (byte.TryParse(ore.Attribute("Value")?.Value, out var value))
+                oreValues.Add(value);
+        }
+
         return new PlanetGeneratorDefinition
         {
             SubtypeId = subtypeId,
@@ -166,6 +173,7 @@ public static class PlanetDefinitionLoader
                 planetMaps,
                 "Material"),
 
+            OreMapValues = oreValues,
             OreMaps = ReadBoolAttribute(
                 planetMaps,
                 "Ores"),

@@ -9,6 +9,7 @@ public sealed class PlanetGeneratorDefinition
     public string SourceFilePath { get; init; } = string.Empty;
 
     public bool MaterialMaps { get; init; }
+    public IReadOnlySet<byte> OreMapValues { get; init; } = new HashSet<byte>();
     public bool OreMaps { get; init; }
     public bool BiomeMaps { get; init; }
     public bool OcclusionMaps { get; init; }

@@ -80,6 +80,20 @@ public sealed class MaterialMap
         Rgba = rgba;
     }
 
+    // Alpha is a display-only ore mask. Keep the editable source bytes intact.
+    public byte[] CreateOverlayTexture(IReadOnlySet<byte>? oreValues)
+    {
+        var pixels = (byte[])Rgba.Clone();
+        var coverage = new byte[256];
+        if (oreValues != null)
+            foreach (byte value in oreValues)
+                coverage[value] = 255;
+
+        for (int i = 0; i < pixels.Length; i += 4)
+            pixels[i + 3] = coverage[pixels[i + 2]];
+        return pixels;
+    }
+
     public byte[] ExtractChannel(
         MaterialChannel channel,
         bool rawIntensity = false)

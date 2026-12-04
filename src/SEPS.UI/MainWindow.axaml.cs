@@ -29,11 +29,6 @@ public partial class MainWindow : Window
     private ushort _heightMapMin;
     private ushort _heightMapMax;
 
-    private MaterialChannel _selectedMaterialChannel =
-    MaterialChannel.Red;
-    private bool _materialDisplayEnabled;
-    private bool _rawChannelIntensity;
-
     private bool _middleMouseDragging;
     private Point _lastMousePosition;
 
@@ -73,6 +68,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        MaterialsOverlayMode.SelectionChanged += Overlay_Click;
+        EnvironmentOverlayMode.SelectionChanged += Overlay_Click;
+        ResourcesOverlayMode.SelectionChanged += Overlay_Click;
         UpdateToolbarSelection();
 
         _navigationTimer =
@@ -486,7 +484,7 @@ public partial class MainWindow : Window
         object? sender,
         RoutedEventArgs e)
     {
-        _materialDisplayEnabled = false;
+        _editorState.EditMode = EditingMode.Terrain;
         UpdateMaterialDisplay();
         UpdateToolbarSelection();
     }
@@ -495,7 +493,7 @@ public partial class MainWindow : Window
         object? sender,
         RoutedEventArgs e)
     {
-        _materialDisplayEnabled = true;
+        _editorState.EditMode = EditingMode.Materials;
         UpdateMaterialDisplay();
         UpdateToolbarSelection();
     }
@@ -514,36 +512,33 @@ public partial class MainWindow : Window
             return;
         }
 
-        _selectedMaterialChannel = channel;
-
-        if (_materialDisplayEnabled)
-        {
-            UpdateMaterialDisplay();
-        }
-        
+        _editorState.EditChannel = channel;
+        UpdateMaterialDisplay();
         UpdateToolbarSelection();
+    }
+
+    private void Overlay_Click(object? sender, RoutedEventArgs e)
+    {
+        var overlays = _editorState.Overlays;
+        overlays.Heightmap = HeightOverlay.IsChecked == true;
+        overlays.Materials = MaterialsOverlay.IsChecked == true &&
+            MaterialsOverlayMode.SelectedItem is ComboBoxItem { Tag: MaterialView materials }
+            ? materials : MaterialView.Off;
+        overlays.Environment = EnvironmentOverlay.IsChecked == true &&
+            EnvironmentOverlayMode.SelectedItem is ComboBoxItem { Tag: EnvironmentView environment }
+            ? environment : EnvironmentView.Off;
+        overlays.Resources = ResourcesOverlay.IsChecked == true &&
+            ResourcesOverlayMode.SelectedItem is ComboBoxItem { Tag: ResourceView resources }
+            ? resources : ResourceView.Off;
+        UpdateMaterialDisplay();
     }
 
     private void UpdateMaterialDisplay()
     {
-        MaterialMap? materialMap = null;
-
-        if (_materialDisplayEnabled)
-        {
-            materialMap =
-                _editorState.Session?
-                    .GetAsset(
-                        _selectedFace,
-                        MapKind.Material)
-                    .MaterialMap;
-        }
-
-        GlViewport.SetMaterialChannel(
-            materialMap,
-            _selectedMaterialChannel,
-            _materialDisplayEnabled &&
-            materialMap != null,
-            _rawChannelIntensity);
+        var plan = _editorState.Overlays.Resolve(_editorState.Workspace, _editorState.Dimension,
+            _editorState.EditMode, _editorState.EditChannel);
+        var map = _editorState.Session?.GetAsset(_selectedFace, MapKind.Material).MaterialMap;
+        GlViewport.SetOverlays(plan, map, _planet?.GeneratorDefinition?.OreMapValues);
     }
 
     private void UpdateToolbarSelection()
@@ -575,23 +570,23 @@ public partial class MainWindow : Window
         // Mode Selection
         TerrainModeButton.Classes.Set(
             "selected",
-            !_materialDisplayEnabled);
+            _editorState.EditMode == EditingMode.Terrain);
 
         MaterialsModeButton.Classes.Set(
             "selected",
-            _materialDisplayEnabled);
+            _editorState.EditMode == EditingMode.Materials);
         // Channel Selection
         MaterialsChannelButton.Classes.Set(
             "selected",
-            _selectedMaterialChannel == MaterialChannel.Red);
+            _editorState.EditChannel == MaterialChannel.Red);
 
         EnvironmentChannelButton.Classes.Set(
             "selected",
-            _selectedMaterialChannel == MaterialChannel.Green);
+            _editorState.EditChannel == MaterialChannel.Green);
 
         ResourcesChannelButton.Classes.Set(
             "selected",
-            _selectedMaterialChannel == MaterialChannel.Blue);
+            _editorState.EditChannel == MaterialChannel.Blue);
     }
 
     private void ResetView_Click(
@@ -623,7 +618,7 @@ public partial class MainWindow : Window
         if (sender is not MenuItem menuItem)
             return;
 
-        _rawChannelIntensity = menuItem.IsChecked;
+        _editorState.Overlays.Grayscale = menuItem.IsChecked;
         UpdateMaterialDisplay();
     }
 
@@ -714,7 +709,7 @@ public partial class MainWindow : Window
             "Application");
 
         lines.Add(
-            "  Version: V0.2.10");
+            "  Version: V0.2.11");
 
         lines.Add(
             "  Runtime: " +
@@ -1167,10 +1162,7 @@ public partial class MainWindow : Window
 
             StatusText.Text = "No planet selected.";
 
-            GlViewport.SetMaterialChannel(
-                null,
-                _selectedMaterialChannel,
-                false);
+            UpdateMaterialDisplay();
             return;
         }
 
@@ -1187,10 +1179,7 @@ public partial class MainWindow : Window
             StatusText.Text =
                 "No active planet editing session.";
 
-            GlViewport.SetMaterialChannel(
-                null,
-                _selectedMaterialChannel,
-                false);
+            UpdateMaterialDisplay();
             return;
         }
 
@@ -1201,6 +1190,11 @@ public partial class MainWindow : Window
 
         var materialAsset =
             session.GetAsset(face, MapKind.Material);
+
+        // Clear stale textures before loading the selected face.
+        if (heightAsset.HeightMap == null)
+            GlViewport.SetHeightMap(null);
+        UpdateMaterialDisplay();
 
         string? heightError = null;
         string? materialError = null;

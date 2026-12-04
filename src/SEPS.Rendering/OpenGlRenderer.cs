@@ -15,9 +15,11 @@ public sealed unsafe class OpenGlRenderer : IDisposable
 
     private int _heightMapLocation;
     private int _materialMapLocation;
-    private int _showMaterialLocation;
+    private int _editLayerLocation;
+    private int _channelsLocation;
+    private int _heightVisibleLocation;
+    private int _grayscaleLocation;
 
-    private bool _showMaterial;
 
     private int _zoomLocation;
     private int _panLocation;
@@ -99,30 +101,44 @@ public sealed unsafe class OpenGlRenderer : IDisposable
 
         uniform sampler2D uHeightMap;
         uniform sampler2D uMaterialMap;
-        uniform bool uShowMaterial;
+        uniform int uEditLayer;
+        uniform int uChannels;
+        uniform bool uHeightVisible;
+        uniform bool uGrayscale;
 
         out vec4 FragColor;
 
         void main()
         {
-            if (uShowMaterial)
+            vec3 color = vec3(0.0);
+            if (uHeightVisible)
+                color = vec3(texture(uHeightMap, vTexCoord).r);
+            vec4 sampleData = texture(uMaterialMap, vTexCoord);
+            bool ore = (uChannels & 4) != 0 && sampleData.a > 0.5;
+            vec3 overlay = vec3((uChannels & 1) != 0 ? sampleData.r : 0.0,
+                                (uChannels & 2) != 0 ? sampleData.g : 0.0,
+                                ore ? 1.0 : 0.0);
+            float strength = max(overlay.r, max(overlay.g, overlay.b));
+            if (strength > 0.0)
             {
-                FragColor = texture(
-                    uMaterialMap,
-                    vTexCoord);
+                if (uGrayscale)
+                    overlay = vec3(strength);
+                color = uHeightVisible && uEditLayer == 0 ? mix(color, overlay, 0.5) : overlay;
             }
-            else
-            {
-                float height = texture(
-                    uHeightMap,
-                    vTexCoord).r;
+            else if (uEditLayer != 0)
+                color = vec3(0.0);
 
-                FragColor = vec4(
-                    height,
-                    height,
-                    height,
-                    1.0);
+            // The editable channel is full intensity and wins at covered pixels.
+            if (uEditLayer != 0)
+            {
+                vec3 edit = uEditLayer == 1 ? vec3(sampleData.r, 0.0, 0.0)
+                          : uEditLayer == 2 ? vec3(0.0, sampleData.g, 0.0)
+                          : vec3(0.0, 0.0, sampleData.b);
+                float value = max(edit.r, max(edit.g, edit.b));
+                if (value > 0.0)
+                    color = uGrayscale ? vec3(value) : edit;
             }
+            FragColor = vec4(color, 1.0);
         }
         """;
 
@@ -148,10 +164,10 @@ public sealed unsafe class OpenGlRenderer : IDisposable
                 _shaderProgram,
                 "uMaterialMap");
 
-        _showMaterialLocation =
-            _gl.GetUniformLocation(
-                _shaderProgram,
-                "uShowMaterial");
+        _editLayerLocation = _gl.GetUniformLocation(_shaderProgram, "uEditLayer");
+        _channelsLocation = _gl.GetUniformLocation(_shaderProgram, "uChannels");
+        _heightVisibleLocation = _gl.GetUniformLocation(_shaderProgram, "uHeightVisible");
+        _grayscaleLocation = _gl.GetUniformLocation(_shaderProgram, "uGrayscale");
 
         _zoomLocation =
             _gl.GetUniformLocation(
@@ -371,18 +387,9 @@ public sealed unsafe class OpenGlRenderer : IDisposable
             0);
     }
 
-    public void SetMaterialDisplay(bool enabled)
-    {
-        _showMaterial = enabled;
-    }
-
-        public void Render(
-            int width,
-            int height,
-            double zoom,
-            double panX,
-            double panY,
-            double yaw)
+    public void Render(int width, int height, double zoom, double panX,
+        double panY, double yaw, bool heightVisible, RawChannels channels, bool grayscale,
+        RawChannels editLayer = RawChannels.None)
     {
         if (_gl == null)
             return;
@@ -443,9 +450,10 @@ public sealed unsafe class OpenGlRenderer : IDisposable
 
         gl.Uniform1(_materialMapLocation, 1);
 
-        gl.Uniform1(
-            _showMaterialLocation,
-            _showMaterial ? 1 : 0);
+        gl.Uniform1(_editLayerLocation, (int)editLayer);
+        gl.Uniform1(_channelsLocation, (int)channels);
+        gl.Uniform1(_heightVisibleLocation, heightVisible && _heightTexture != 0 ? 1 : 0);
+        gl.Uniform1(_grayscaleLocation, grayscale ? 1 : 0);
 
         // Bind the geometry and draw the two triangles.
         gl.BindVertexArray(_vertexArray);

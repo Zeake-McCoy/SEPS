@@ -315,25 +315,23 @@ public partial class MainWindow : Window
         StatusText.Text = "Loading globe maps…";
         try
         {
-            var (atlas, materialAtlas) = await Task.Run(() =>
-            {
-                var heightAtlas = GlobePreview.Build(faces, request.Token);
-                var materials = GlobePreview.BuildMaterialAtlas(materialFaces, request.Token);
-                return (heightAtlas, materials);
-            }, request.Token);
-            if (!request.IsCancellationRequested)
-            {
-                _globeMaterialAtlas = materialAtlas;
-                GlViewport.SetHeightMap(atlas);
-                UpdateMaterialDisplay();
-                StatusText.Text = "Globe ready. Middle-drag to orbit, scroll to zoom.";
-            }
+            var atlas = await Task.Run(() => GlobePreview.Build(faces, request.Token), request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            GlViewport.SetHeightMap(atlas);
+            StatusText.Text = "Globe terrain ready. Loading overlay maps.";
+
+            var materialAtlas = await Task.Run(
+                () => GlobePreview.BuildMaterialAtlas(materialFaces, request.Token), request.Token);
+            request.Token.ThrowIfCancellationRequested();
+            _globeMaterialAtlas = materialAtlas;
+            UpdateMaterialDisplay();
+            StatusText.Text = "Globe ready. Middle-drag to orbit, scroll to zoom.";
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception ex)
         {
             if (!request.IsCancellationRequested)
-                StatusText.Text = $"Unable to load globe: {ex.Message}";
+                StatusText.Text = $"Globe load incomplete: {ex.Message}";
         }
         finally
         {
@@ -623,7 +621,7 @@ public partial class MainWindow : Window
         WaterOverlay.IsEnabled = surface != null;
         WaterLevelMenu.IsEnabled = surface != null;
         var plan = _editorState.Overlays.Resolve(_editorState.Workspace, _editorState.Dimension,
-            _editorState.EditMode, _editorState.EditChannel);
+            InGlobe ? EditingMode.Terrain : _editorState.EditMode, _editorState.EditChannel);
         var map = InGlobe
             ? _globeMaterialAtlas
             : _planet == null ? null : _editorState.Session?.GetAsset(_selectedFace, MapKind.Material).MaterialMap;
@@ -853,7 +851,7 @@ public partial class MainWindow : Window
             "Application");
 
         lines.Add(
-            "  Version: V0.2.12");
+            "  Version: V0.2.14");
 
         lines.Add(
             "  Runtime: " +
@@ -1605,7 +1603,7 @@ public partial class MainWindow : Window
             {
                 Text =
                     "Space Engineers Planet Studio\n\n" +
-                    "V0.2.12 — Overlay Implementation\n\n" +
+                    "V0.2.14 — Workspace Integration\n\n" +
                     "Funky Little Planet Thing - TheOnlyAce 01/09/26 ",
                 Margin =
                     new Avalonia.Thickness(24),

@@ -72,7 +72,7 @@ public sealed class SEPSOpenGlViewport
         {
             _oreValues = oreValues;
             _material = map;
-            _uploadMaterial = map != null;
+            _uploadMaterial = true;
         }
         RequestViewportRedraw();
     }
@@ -137,10 +137,13 @@ public sealed class SEPSOpenGlViewport
             }
         }
 
-        if (_uploadMaterial && _material != null)
+        if (_uploadMaterial)
         {
-            _renderer.SetMaterialChannelImage(_material.Width, _material.Height,
-                _material.CreateOverlayTexture(_oreValues));
+            if (_material is { } material)
+                _renderer.SetMaterialChannelImage(material.Width, material.Height,
+                    material.CreateOverlayTexture(_oreValues));
+            else
+                _renderer.ClearMaterialChannelImage();
             _uploadMaterial = false;
         }
 

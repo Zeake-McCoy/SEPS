@@ -146,13 +146,16 @@ public sealed unsafe class OpenGlRenderer : IDisposable
             return fwidth(level) > 1e-7 ? line : 0.0;
         }
 
-        float geographicGrid(vec2 uv, bool polar)
+        vec3 faceGridDirection(vec2 uv, bool polar)
         {
             // An unlabelled 15-degree grid repeats under quarter turns and reflections.
             // All four equatorial faces share one projection, and both caps share the other.
             vec2 face = uv * 2.0 - 1.0;
-            vec3 direction = polar ? vec3(face.x, 1.0, face.y)
-                                        : vec3(face.x, face.y, 1.0);
+            return polar ? vec3(face.x, 1.0, face.y) : vec3(face.x, face.y, 1.0);
+        }
+
+        float geographicGrid(vec3 direction)
+        {
             float horizontal = length(direction.xz);
             float latitude = degrees(atan(direction.y, horizontal)) / 15.0;
             float longitude = degrees(atan(abs(direction.x), max(abs(direction.z), 1e-8))) / 15.0;
@@ -174,7 +177,7 @@ public sealed unsafe class OpenGlRenderer : IDisposable
             vec2 sampleUV = uv;
             ivec2 size = textureSize(uHeightMap, 0);
             ivec2 tile = ivec2(0);
-            bool polar = uPolarFace;
+            vec3 gridDirection = faceGridDirection(uv, uPolarFace);
             if (uGlobe)
             {
                 vec2 screen = (uv * 2.0 - 1.0) / 0.94;
@@ -183,6 +186,7 @@ public sealed unsafe class OpenGlRenderer : IDisposable
                 vec3 n = vec3(-screen.x, -screen.y, -sqrt(max(0.0, 1.0 - r2)));
                 n.yz = mat2(uOrbitBasis.z, uOrbitBasis.w, -uOrbitBasis.w, uOrbitBasis.z) * n.yz;
                 n.xz = mat2(uOrbitBasis.x, uOrbitBasis.y, -uOrbitBasis.y, uOrbitBasis.x) * n.xz;
+                gridDirection = n;
 
                 // Space Engineers MyCubemapHelpers: Z- front, X+ left, Y+ up.
                 vec3 a = abs(n);
@@ -203,7 +207,6 @@ public sealed unsafe class OpenGlRenderer : IDisposable
                     uv = vec2(n.z > 0.0 ? n.x : -n.x, -n.y) / a.z;
                 }
                 uv = uv * 0.5 + 0.5;
-                polar = face >= 4;
                 size /= ivec2(3, 2);
                 tile = ivec2(face % 3, face / 3) * size;
                 vec2 pixel = clamp(uv * vec2(size), vec2(0.5), vec2(size) - 0.5);
@@ -223,12 +226,13 @@ public sealed unsafe class OpenGlRenderer : IDisposable
             {
                 if (uGrayscale)
                     overlay = vec3(strength);
-                color = uHeightVisible && uEditLayer == 0 ? mix(color, overlay, 0.5) : overlay;
+                color = uHeightVisible ? mix(color, overlay, 0.5) : overlay;
             }
-            else if (uEditLayer != 0)
+            else if (uEditLayer != 0 && !uHeightVisible)
                 color = vec3(0.0);
 
-            // The editable channel is full intensity and wins at covered pixels.
+            // Keep the active edit channel prominent while allowing the heightmap
+            // to remain visible underneath it.
             if (uEditLayer != 0)
             {
                 vec3 edit = uEditLayer == 1 ? vec3(sampleData.r, 0.0, 0.0)
@@ -236,14 +240,17 @@ public sealed unsafe class OpenGlRenderer : IDisposable
                           : vec3(0.0, 0.0, sampleData.b);
                 float value = max(edit.r, max(edit.g, edit.b));
                 if (value > 0.0)
-                    color = uGrayscale ? vec3(value) : edit;
+                {
+                    vec3 editColor = uGrayscale ? vec3(value) : edit;
+                    color = uHeightVisible ? mix(color, editColor, 0.5) : editColor;
+                }
             }
             if (height < uWaterLevel)
                 color = mix(color, vec3(0.06, 0.44, 0.76), 0.52);
             if (uLineOverlays.x != 0)
                 color = mix(color, vec3(1.0, 0.68, 0.22), contourLines(uv, tile, size));
             if (uLineOverlays.y != 0)
-                color = mix(color, vec3(0.15, 0.85, 1.0), geographicGrid(uv, polar));
+                color = mix(color, vec3(0.15, 0.85, 1.0), geographicGrid(gridDirection));
             if (uLineOverlays.z != 0)
                 color = mix(color, vec3(0.85, 0.45, 0.95), faceWireframe(uv));
             FragColor = vec4(color, 1.0);
@@ -428,6 +435,15 @@ public sealed unsafe class OpenGlRenderer : IDisposable
 
         _textureWidth = 0;
         _textureHeight = 0;
+    }
+
+    public void ClearMaterialChannelImage()
+    {
+        if (_gl == null || _materialTexture == 0)
+            return;
+
+        _gl.DeleteTexture(_materialTexture);
+        _materialTexture = 0;
     }
 
     public void SetMaterialChannelImage(

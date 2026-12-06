@@ -25,11 +25,10 @@
         <MenuItem Header="Exit" Click="Exit_Click"/>
       </MenuItem>
       <MenuItem Header="_View">
-        <MenuItem Header="Face Workspace"
-                  IsChecked="True"
-                  IsEnabled="False"/>
-        <MenuItem Header="Globe Workspace"
-                  IsEnabled="False"/>
+        <MenuItem x:Name="FaceWorkspaceMenu" Header="Face Workspace" ToggleType="Radio"
+                  IsChecked="True" Click="Workspace_Click"/>
+        <MenuItem x:Name="GlobeWorkspaceMenu" Header="Globe Workspace" ToggleType="Radio"
+                  IsEnabled="False" Click="Workspace_Click"/>
         <Separator/>
         <MenuItem Header="2D View" ToggleType="Radio" IsChecked="True" IsEnabled="False"/>
         <MenuItem Header="3D View" IsEnabled="False"/>
@@ -58,7 +57,7 @@
     </Menu>
 
     <Border DockPanel.Dock="Top" Background="#252525" Padding="8">
-      <StackPanel Orientation="Horizontal" Spacing="6">
+      <StackPanel x:Name="FaceToolbar" Orientation="Horizontal" Spacing="6">
         <TextBlock Text="Face:" VerticalAlignment="Center" Margin="0,0,4,0"/>
         <Button x:Name="FrontFaceButton"
                 Content="Front" 

@@ -21,6 +21,8 @@ public sealed unsafe class OpenGlRenderer : IDisposable
     private int _grayscaleLocation;
     private int _lineOverlaysLocation;
     private int _polarFaceLocation;
+    private int _globeLocation;
+    private int _orbitBasisLocation;
     private int _waterLevelLocation;
 
 
@@ -111,6 +113,8 @@ public sealed unsafe class OpenGlRenderer : IDisposable
 
         uniform ivec3 uLineOverlays; // Contours, geographic grid, wireframe
         uniform bool uPolarFace;
+        uniform bool uGlobe;
+        uniform vec4 uOrbitBasis; // cos(yaw), sin(yaw), cos(pitch), sin(pitch)
         uniform highp float uWaterLevel;
 
         out vec4 FragColor;
@@ -125,14 +129,13 @@ public sealed unsafe class OpenGlRenderer : IDisposable
             return pixelLine(abs(fract(level + 0.5) - 0.5), fwidth(level));
         }
 
-        float contourLines(vec2 uv)
+        float contourLines(vec2 uv, ivec2 tile, ivec2 size)
         {
             // Interpolate the height field only for isolines. The raw display uses nearest sampling.
-            ivec2 size = textureSize(uHeightMap, 0);
             vec2 position = uv * vec2(size) - 0.5;
             ivec2 base = ivec2(floor(position));
-            ivec2 lo = clamp(base, ivec2(0), size - 1);
-            ivec2 hi = clamp(base + 1, ivec2(0), size - 1);
+            ivec2 lo = tile + clamp(base, ivec2(0), size - 1);
+            ivec2 hi = tile + clamp(base + 1, ivec2(0), size - 1);
             vec2 t = fract(position);
             float top = mix(texelFetch(uHeightMap, lo, 0).r,
                             texelFetch(uHeightMap, ivec2(hi.x, lo.y), 0).r, t.x);
@@ -143,12 +146,12 @@ public sealed unsafe class OpenGlRenderer : IDisposable
             return fwidth(level) > 1e-7 ? line : 0.0;
         }
 
-        float geographicGrid(vec2 uv)
+        float geographicGrid(vec2 uv, bool polar)
         {
             // An unlabelled 15-degree grid repeats under quarter turns and reflections.
             // All four equatorial faces share one projection, and both caps share the other.
             vec2 face = uv * 2.0 - 1.0;
-            vec3 direction = uPolarFace ? vec3(face.x, 1.0, face.y)
+            vec3 direction = polar ? vec3(face.x, 1.0, face.y)
                                         : vec3(face.x, face.y, 1.0);
             float horizontal = length(direction.xz);
             float latitude = degrees(atan(direction.y, horizontal)) / 15.0;
@@ -167,11 +170,50 @@ public sealed unsafe class OpenGlRenderer : IDisposable
 
         void main()
         {
+            vec2 uv = vTexCoord;
+            vec2 sampleUV = uv;
+            ivec2 size = textureSize(uHeightMap, 0);
+            ivec2 tile = ivec2(0);
+            bool polar = uPolarFace;
+            if (uGlobe)
+            {
+                vec2 screen = (uv * 2.0 - 1.0) / 0.94;
+                float r2 = dot(screen, screen);
+                if (r2 > 1.0) discard;
+                vec3 n = vec3(-screen.x, -screen.y, -sqrt(max(0.0, 1.0 - r2)));
+                n.yz = mat2(uOrbitBasis.z, uOrbitBasis.w, -uOrbitBasis.w, uOrbitBasis.z) * n.yz;
+                n.xz = mat2(uOrbitBasis.x, uOrbitBasis.y, -uOrbitBasis.y, uOrbitBasis.x) * n.xz;
+
+                // Space Engineers MyCubemapHelpers: Z- front, X+ left, Y+ up.
+                vec3 a = abs(n);
+                int face;
+                if (a.x > a.y && a.x > a.z)
+                {
+                    face = n.x > 0.0 ? 2 : 3;
+                    uv = vec2(n.x > 0.0 ? -n.z : n.z, -n.y) / a.x;
+                }
+                else if (a.y > a.z)
+                {
+                    face = n.y > 0.0 ? 4 : 5;
+                    uv = vec2(n.y > 0.0 ? -n.x : n.x, -n.z) / a.y;
+                }
+                else
+                {
+                    face = n.z > 0.0 ? 1 : 0;
+                    uv = vec2(n.z > 0.0 ? n.x : -n.x, -n.y) / a.z;
+                }
+                uv = uv * 0.5 + 0.5;
+                polar = face >= 4;
+                size /= ivec2(3, 2);
+                tile = ivec2(face % 3, face / 3) * size;
+                vec2 pixel = clamp(uv * vec2(size), vec2(0.5), vec2(size) - 0.5);
+                sampleUV = (vec2(tile) + pixel) / vec2(textureSize(uHeightMap, 0));
+            }
             vec3 color = vec3(0.0);
-            float height = texture(uHeightMap, vTexCoord).r;
+            float height = texture(uHeightMap, sampleUV).r;
             if (uHeightVisible)
                 color = vec3(height);
-            vec4 sampleData = texture(uMaterialMap, vTexCoord);
+            vec4 sampleData = texture(uMaterialMap, sampleUV);
             bool ore = (uChannels & 4) != 0 && sampleData.a > 0.5;
             vec3 overlay = vec3((uChannels & 1) != 0 ? sampleData.r : 0.0,
                                 (uChannels & 2) != 0 ? sampleData.g : 0.0,
@@ -199,11 +241,11 @@ public sealed unsafe class OpenGlRenderer : IDisposable
             if (height < uWaterLevel)
                 color = mix(color, vec3(0.06, 0.44, 0.76), 0.52);
             if (uLineOverlays.x != 0)
-                color = mix(color, vec3(1.0, 0.68, 0.22), contourLines(vTexCoord));
+                color = mix(color, vec3(1.0, 0.68, 0.22), contourLines(uv, tile, size));
             if (uLineOverlays.y != 0)
-                color = mix(color, vec3(0.15, 0.85, 1.0), geographicGrid(vTexCoord));
+                color = mix(color, vec3(0.15, 0.85, 1.0), geographicGrid(uv, polar));
             if (uLineOverlays.z != 0)
-                color = mix(color, vec3(0.85, 0.45, 0.95), faceWireframe(vTexCoord));
+                color = mix(color, vec3(0.85, 0.45, 0.95), faceWireframe(uv));
             FragColor = vec4(color, 1.0);
         }
         """;
@@ -232,6 +274,8 @@ public sealed unsafe class OpenGlRenderer : IDisposable
 
         _lineOverlaysLocation = _gl.GetUniformLocation(_shaderProgram, "uLineOverlays");
         _waterLevelLocation = _gl.GetUniformLocation(_shaderProgram, "uWaterLevel");
+        _globeLocation = _gl.GetUniformLocation(_shaderProgram, "uGlobe");
+        _orbitBasisLocation = _gl.GetUniformLocation(_shaderProgram, "uOrbitBasis");
         _polarFaceLocation = _gl.GetUniformLocation(_shaderProgram, "uPolarFace");
         _editLayerLocation = _gl.GetUniformLocation(_shaderProgram, "uEditLayer");
         _channelsLocation = _gl.GetUniformLocation(_shaderProgram, "uChannels");
@@ -460,7 +504,7 @@ public sealed unsafe class OpenGlRenderer : IDisposable
         double panY, double yaw, bool heightVisible, RawChannels channels, bool grayscale,
         RawChannels editLayer = RawChannels.None, bool contours = false, bool grid = false,
         bool wireframe = false, CubeFace face = CubeFace.Front, bool hasMaterialMap = false,
-        double? waterLevel = null)
+        double? waterLevel = null, bool globe = false, double longitude = 0, double latitude = 0)
     {
         if (_gl == null)
             return;
@@ -491,6 +535,8 @@ public sealed unsafe class OpenGlRenderer : IDisposable
             1.0f);
 
         gl.Clear(ClearBufferMask.ColorBufferBit);
+        if (globe && _heightTexture == 0)
+            return;
 
         gl.UseProgram(_shaderProgram);
 
@@ -534,6 +580,12 @@ public sealed unsafe class OpenGlRenderer : IDisposable
             grid && hasFace ? 1 : 0, wireframe && hasFace ? 1 : 0);
         gl.Uniform1(_polarFaceLocation, face is CubeFace.Top or CubeFace.Bottom ? 1 : 0);
 
+        gl.Uniform1(_globeLocation, globe ? 1 : 0);
+        if (globe)
+        {
+            gl.Uniform4(_orbitBasisLocation, (float)Math.Cos(longitude), (float)Math.Sin(longitude),
+                (float)Math.Cos(latitude), (float)Math.Sin(latitude));
+        }
         // Bind the geometry and draw the two triangles.
         gl.BindVertexArray(_vertexArray);
         gl.DrawArrays(PrimitiveType.Triangles, 0, 6);

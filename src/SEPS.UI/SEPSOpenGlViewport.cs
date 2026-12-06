@@ -16,6 +16,10 @@ public sealed class SEPSOpenGlViewport
     new();
 
     private bool _initialized;
+    public bool GlobeActive { get; set; }
+    public double GlobeZoom { get; set; } = 1;
+    public double Longitude { get; set; }
+    public double Latitude { get; set; }
 
     private HeightMap? _pendingHeightMap;
     private bool _hasPendingHeightMapUpdate;
@@ -121,7 +125,6 @@ public sealed class SEPSOpenGlViewport
         {
             var map = _pendingHeightMap;
 
-            _pendingHeightMap = null;
             _hasPendingHeightMapUpdate = false;
 
             if (map != null)
@@ -146,16 +149,17 @@ public sealed class SEPSOpenGlViewport
         _renderer.Render(
             Math.Max(1, (int)Math.Round(Bounds.Width * scaling)),
             Math.Max(1, (int)Math.Round(Bounds.Height * scaling)),
-            _viewportState.Zoom,
-            _viewportState.PanX,
-            _viewportState.PanY,
-            _viewportState.Yaw,
+            GlobeActive ? GlobeZoom : _viewportState.Zoom,
+            GlobeActive ? 0 : _viewportState.PanX,
+            GlobeActive ? 0 : _viewportState.PanY,
+            GlobeActive ? 0 : _viewportState.Yaw,
             _plan.Heightmap,
             _material == null ? RawChannels.None : _plan.Channels,
             _plan.Grayscale,
             _material == null ? RawChannels.None : _plan.EditLayer,
             _plan.Contours, _plan.Grid, _plan.Wireframe, _face, _material != null,
-            _plan.Water == WaterView.UnderwaterMask ? _plan.Surface?.HeightmapLevel : null);
+            _plan.Water == WaterView.UnderwaterMask ? _plan.Surface?.HeightmapLevel : null,
+            GlobeActive, Longitude, Latitude);
 
         RequestNextFrameRendering();
     }
@@ -165,8 +169,7 @@ public sealed class SEPSOpenGlViewport
     {
         _initialized = false;
 
-        _pendingHeightMap = null;
-        _hasPendingHeightMapUpdate = false;
+        _hasPendingHeightMapUpdate = true;
 
         _uploadMaterial = _material != null;
 

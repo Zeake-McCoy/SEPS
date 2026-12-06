@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using SEPS.Core;
 using SEPS.Editor;
@@ -64,10 +65,14 @@ public partial class MainWindow : Window
 
     // V0.2.9 Invalidates stale asynchronous face loads.
     private int _faceLoadGeneration;
+    private CancellationTokenSource? _globeLoad;
+    private MaterialMap? _globeMaterialAtlas;
+    private bool InGlobe => _editorState.Workspace == WorkspaceKind.Globe;
 
     public MainWindow()
     {
         InitializeComponent();
+        Closed += (_, _) => { _globeLoad?.Cancel(); _faceLoadGeneration++; };
         MaterialsOverlayMode.SelectionChanged += Overlay_Click;
         EnvironmentOverlayMode.SelectionChanged += Overlay_Click;
         ResourcesOverlayMode.SelectionChanged += Overlay_Click;
@@ -154,10 +159,8 @@ public partial class MainWindow : Window
                 _planet);
 
 
+            StatusText.Text = BuildStatus(_planet);
             UpdatePlanetSelectionUi();
-
-            StatusText.Text =
-                BuildStatus(_planet);
         }
         catch (Exception ex)
         {
@@ -221,10 +224,8 @@ public partial class MainWindow : Window
         _editorState.SetPlanet(
             planet);
 
+        StatusText.Text = BuildStatus(_planet);
         UpdatePlanetSelectionUi();
-
-        StatusText.Text =
-            BuildStatus(_planet);
     }
 
     private void UpdatePlanetSelectionUi()
@@ -260,15 +261,91 @@ public partial class MainWindow : Window
                 : "⚠ Not found";
 
         RebuildSwitchPlanetMenu();
+        RefreshWorkspace();
+    }
 
-        _ = LoadSelectedFaceAsync();
+    private void Workspace_Click(object? sender, RoutedEventArgs e)
+    {
+        var next = sender == GlobeWorkspaceMenu ? WorkspaceKind.Globe : WorkspaceKind.Face;
+        if (_editorState.Workspace == next || _planet == null)
+            return;
+
+        _editorState.Workspace = next;
+        RefreshWorkspace();
+        MapWorkspace.Focus(NavigationMethod.Pointer);
+    }
+
+    private void RefreshWorkspace()
+    {
+        _globeLoad?.Cancel();
+        _faceLoadGeneration++;
+        _navigationTimer.Stop();
+        _navigationKeys.Clear();
+        _panVelocityX = _panVelocityY = _yawVelocity = 0;
+        _middleMouseDragging = false;
+        GlViewport.GlobeActive = InGlobe;
+        GlobeWorkspaceMenu.IsEnabled = _planet != null;
+        FaceWorkspaceMenu.IsChecked = !InGlobe;
+        GlobeWorkspaceMenu.IsChecked = InGlobe;
+        FaceToolbar.IsVisible = !InGlobe;
+        _globeMaterialAtlas = null;
+        FaceInfoText.Text = InGlobe ? "Globe" : $"Face: {_selectedFace}";
+        GlViewport.SetHeightMap(null);
+        UpdateMaterialDisplay();
+        UpdateViewportInfo();
+        if (_planet != null)
+        {
+            if (InGlobe)
+                _ = LoadGlobeAsync();
+            else
+                _ = LoadSelectedFaceAsync();
+        }
+    }
+
+    private async Task LoadGlobeAsync()
+    {
+        var planet = _planet!;
+        var session = _editorState.Session!;
+        using var request = new CancellationTokenSource();
+        _globeLoad = request;
+        var faces = Enum.GetValues<CubeFace>().Select(face => (
+            face, session.GetAsset(face, MapKind.Height).HeightMap, planet.Faces[face].HeightMapPath)).ToArray();
+        var materialFaces = Enum.GetValues<CubeFace>().Select(face => (
+            face, session.GetAsset(face, MapKind.Material).MaterialMap, planet.Faces[face].MaterialMapPath)).ToArray();
+        StatusText.Text = "Loading globe maps…";
+        try
+        {
+            var (atlas, materialAtlas) = await Task.Run(() =>
+            {
+                var heightAtlas = GlobePreview.Build(faces, request.Token);
+                var materials = GlobePreview.BuildMaterialAtlas(materialFaces, request.Token);
+                return (heightAtlas, materials);
+            }, request.Token);
+            if (!request.IsCancellationRequested)
+            {
+                _globeMaterialAtlas = materialAtlas;
+                GlViewport.SetHeightMap(atlas);
+                UpdateMaterialDisplay();
+                StatusText.Text = "Globe ready. Middle-drag to orbit, scroll to zoom.";
+            }
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!request.IsCancellationRequested)
+                StatusText.Text = $"Unable to load globe: {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_globeLoad, request))
+                _globeLoad = null;
+        }
     }
 
     private void ClearPlanetSelection()
     {
-        WaterLevelMenu.IsEnabled = WaterOverlay.IsEnabled = false;
-        GlViewport.SetHeightMap(null);
-        UpdateMaterialDisplay();
+        _editorState.Workspace = WorkspaceKind.Face;
+        RefreshWorkspace();
         _updatingPlanetSelector = true;
 
         try
@@ -547,7 +624,9 @@ public partial class MainWindow : Window
         WaterLevelMenu.IsEnabled = surface != null;
         var plan = _editorState.Overlays.Resolve(_editorState.Workspace, _editorState.Dimension,
             _editorState.EditMode, _editorState.EditChannel);
-        var map = _editorState.Session?.GetAsset(_selectedFace, MapKind.Material).MaterialMap;
+        var map = InGlobe
+            ? _globeMaterialAtlas
+            : _planet == null ? null : _editorState.Session?.GetAsset(_selectedFace, MapKind.Material).MaterialMap;
         GlViewport.SetOverlays(plan with { Surface = surface }, _selectedFace, map, _planet?.GeneratorDefinition?.OreMapValues);
     }
 
@@ -611,7 +690,13 @@ public partial class MainWindow : Window
 
         _navigationTimer.Stop();
 
-        GlViewport.ViewportState.Reset();
+        if (InGlobe)
+        {
+            GlViewport.GlobeZoom = 1;
+            GlViewport.Longitude = GlViewport.Latitude = 0;
+        }
+        else
+            GlViewport.ViewportState.Reset();
 
         GlViewport.RequestViewportRedraw();
 
@@ -881,7 +966,7 @@ public partial class MainWindow : Window
     {
         ViewportInfoText.Text =
             $"Zoom: " +
-            $"{GlViewport.ViewportState.Zoom:0.00}×";
+            $"{(InGlobe ? GlViewport.GlobeZoom : GlViewport.ViewportState.Zoom):0.00}×";
     }
 
     private void MapWorkspace_PointerWheelChanged(
@@ -898,8 +983,10 @@ public partial class MainWindow : Window
                 ? 1.15
                 : 1.0 / 1.15;
 
-        GlViewport.ViewportState.AdjustZoom(
-            factor);
+        if (InGlobe)
+            GlViewport.GlobeZoom = Math.Clamp(GlViewport.GlobeZoom * factor, 0.25, 8);
+        else
+            GlViewport.ViewportState.AdjustZoom(factor);
 
         GlViewport.RequestViewportRedraw();
 
@@ -949,8 +1036,17 @@ public partial class MainWindow : Window
             currentPosition.X -
             _lastMousePosition.X;
 
-        _lastMousePosition =
-            currentPosition;
+        var deltaY = currentPosition.Y - _lastMousePosition.Y;
+        _lastMousePosition = currentPosition;
+        if (InGlobe)
+        {
+            const double radiansPerPixel = Math.PI / 450;
+            GlViewport.Longitude = Math.IEEERemainder(GlViewport.Longitude + deltaX * radiansPerPixel, 2 * Math.PI);
+            GlViewport.Latitude = Math.Clamp(GlViewport.Latitude + deltaY * radiansPerPixel, -Math.PI / 2, Math.PI / 2);
+            GlViewport.RequestViewportRedraw();
+            e.Handled = true;
+            return;
+        }
 
         if (Math.Abs(deltaX) <
             double.Epsilon)
@@ -989,6 +1085,7 @@ public partial class MainWindow : Window
         object? sender,
         KeyEventArgs e)
     {
+        if (InGlobe) return;
         switch (e.Key)
         {
             case Key.W:
@@ -1150,11 +1247,16 @@ public partial class MainWindow : Window
             Math.Abs(_panVelocityY) > 0.000001 ||
             Math.Abs(_yawVelocity) > 0.001)
         {
+            // WASD motion stays aligned with the workspace as Q/E rotates the map.
+            // Convert the workspace-space motion back into the map's unrotated pan axes.
+            var panX = _panVelocityX * deltaTime;
+            var panY = _panVelocityY * deltaTime;
+            var yawRadians = GlViewport.ViewportState.Yaw * Math.PI / 180.0;
+            var cosYaw = Math.Cos(yawRadians);
+            var sinYaw = Math.Sin(yawRadians);
             GlViewport.ViewportState.Pan(
-                _panVelocityX *
-                    deltaTime,
-                _panVelocityY *
-                    deltaTime);
+                cosYaw * panX - sinYaw * panY,
+                sinYaw * panX + cosYaw * panY);
 
             GlViewport.ViewportState.AdjustYaw(
                 _yawVelocity *
